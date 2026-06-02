@@ -1,4 +1,5 @@
 import { EventEmitter } from 'events';
+import { BadRequestException } from '@nestjs/common';
 import { Client, LocalAuth, MessageMedia } from 'whatsapp-web.js';
 import * as qrcode from 'qrcode';
 import * as path from 'path';
@@ -97,6 +98,12 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
           headless: this.config.puppeteer?.headless ?? true,
           args: puppeteerArgs,
         },
+        webVersion: '2.3000.1023069965',
+        webVersionCache: {
+          type: 'remote',
+          remotePath:
+            'https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/{version}.html',
+        },
       });
 
       this.setupEventHandlers();
@@ -126,13 +133,30 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       this.qrCode = null;
     });
 
-    this.client.on('ready', () => {
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises
+    this.client.on('ready', async () => {
       try {
         const info = this.client?.info;
         this.phoneNumber = info?.wid?.user || null;
         this.pushName = info?.pushname || null;
         this.setStatus(EngineStatus.READY);
         this.callbacks.onReady?.(this.phoneNumber || '', this.pushName || '');
+
+        // Diagnose LID / multi-device state
+        try {
+          const lidDiag = await this.client!.pupPage!.evaluate(() => {
+            const { getMaybeMeLidUser, getMaybeMePnUser } = (window as any).require('WAWebUserPrefsMeUser');
+            return {
+              lidUser: getMaybeMeLidUser()?._serialized ?? null,
+              pnUser: getMaybeMePnUser()?._serialized ?? null,
+            };
+          });
+          this.logger.log(`LID diagnostic: lidUser=${lidDiag.lidUser ?? 'null'}, pnUser=${lidDiag.pnUser ?? 'null'}`, {
+            sessionId: this.config.sessionId,
+          });
+        } catch (diagErr) {
+          this.logger.warn(`LID diagnostic failed: ${String(diagErr)}`, { sessionId: this.config.sessionId });
+        }
       } catch (error) {
         this.logger.error('Error getting client info', String(error));
         this.setStatus(EngineStatus.READY);
@@ -271,11 +295,13 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
 
   async sendTextMessage(chatId: string, text: string): Promise<MessageResult> {
     this.ensureReady();
-    const msg = await this.client!.sendMessage(chatId, text);
-    return {
-      id: msg.id._serialized,
-      timestamp: msg.timestamp,
-    };
+    await this.ensureRecipientLid(chatId);
+    try {
+      const msg = await this.client!.sendMessage(chatId, text);
+      return { id: msg.id._serialized, timestamp: msg.timestamp };
+    } catch (error) {
+      throw this.wrapSendError(error);
+    }
   }
 
   async sendImageMessage(chatId: string, media: MediaInput): Promise<MessageResult> {
@@ -296,30 +322,28 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
 
   private async sendMediaMessage(chatId: string, media: MediaInput): Promise<MessageResult> {
     this.ensureReady();
+    await this.ensureRecipientLid(chatId);
 
     let messageMedia: MessageMedia;
 
     if (typeof media.data === 'string') {
       if (media.data.startsWith('http://') || media.data.startsWith('https://')) {
-        // URL
         messageMedia = await MessageMedia.fromUrl(media.data);
       } else {
-        // Base64
         messageMedia = new MessageMedia(media.mimetype, media.data, media.filename);
       }
     } else {
-      // Buffer
       messageMedia = new MessageMedia(media.mimetype, media.data.toString('base64'), media.filename);
     }
 
-    const msg = await this.client!.sendMessage(chatId, messageMedia, {
-      caption: media.caption,
-    });
-
-    return {
-      id: msg.id._serialized,
-      timestamp: msg.timestamp,
-    };
+    try {
+      const msg = await this.client!.sendMessage(chatId, messageMedia, {
+        caption: media.caption,
+      });
+      return { id: msg.id._serialized, timestamp: msg.timestamp };
+    } catch (error) {
+      throw this.wrapSendError(error);
+    }
   }
 
   async getContacts(): Promise<Contact[]> {
@@ -915,9 +939,68 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
 
   /* eslint-enable @typescript-eslint/require-await, @typescript-eslint/no-unused-vars */
 
+  /**
+   * For individual chats, ensure the recipient's LID is in the local Signal store
+   * before attempting to send. queryWidExists triggers a server-side LID lookup;
+   * we then wait up to 3 s for the async WAWebApiContact store to update.
+   */
+  private async ensureRecipientLid(chatId: string): Promise<void> {
+    if (!chatId.endsWith('@c.us')) return;
+
+    const diag = await this.client!.pupPage!.evaluate(async (id: string) => {
+      const wid = (window as any).require('WAWebWidFactory').createWid(id);
+      const apiContact = (window as any).require('WAWebApiContact');
+
+      const recipientLidBefore: string | null = apiContact.getCurrentLid(wid)?._serialized ?? null;
+      if (recipientLidBefore) return { recipientLid: recipientLidBefore, queryResult: null, fetched: false };
+
+      // Call queryWidExists and capture the FULL result
+      let queryResult: any = null;
+      try { queryResult = await (window as any).require('WAWebQueryExistsJob').queryWidExists(wid); } catch (_) {}
+
+      // Poll for up to 3 s
+      let lid: string | null = null;
+      for (let i = 0; i < 6; i++) {
+        await new Promise(r => setTimeout(r, 500));
+        lid = apiContact.getCurrentLid(wid)?._serialized ?? null;
+        if (lid) break;
+      }
+
+      return {
+        recipientLid: lid,
+        queryResult: queryResult ? {
+          widSerialized: queryResult.wid?._serialized ?? null,
+          hasLid: !!(queryResult.lid),
+          lidSerialized: queryResult.lid?._serialized ?? null,
+        } : null,
+        fetched: true,
+      };
+    }, chatId);
+
+    this.logger.log(
+      `ensureRecipientLid ${chatId}: recipientLid=${diag.recipientLid ?? 'null'}, ` +
+      `queryWid=${diag.queryResult?.widSerialized ?? 'null'}, ` +
+      `queryLid=${diag.queryResult?.lidSerialized ?? 'null'}, ` +
+      `fetched=${diag.fetched}`,
+      { sessionId: this.config.sessionId },
+    );
+  }
+
+  private wrapSendError(error: unknown): BadRequestException {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('No LID for user')) {
+      return new BadRequestException(
+        'WhatsApp session is missing encryption keys (LID). ' +
+          'This usually means the session is outdated. ' +
+          'Please delete this session and create a new one by scanning the QR code again.',
+      );
+    }
+    return new BadRequestException(msg);
+  }
+
   private ensureReady(): void {
     if (this.status !== EngineStatus.READY || !this.client) {
-      throw new Error('WhatsApp client is not ready');
+      throw new BadRequestException('WhatsApp client is not ready');
     }
   }
 }

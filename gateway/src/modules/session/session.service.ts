@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
+import * as fs from 'fs';
+import * as path from 'path';
 import { Session, SessionStatus } from './entities/session.entity';
 import { CreateSessionDto } from './dto';
 import { EngineFactory } from '../../engine/engine.factory';
@@ -16,6 +18,7 @@ import { createLogger } from '../../common/services/logger.service';
 import { EventsGateway } from '../events/events.gateway';
 import { WebhookService } from '../webhook/webhook.service';
 import { HookManager } from '../../core/hooks';
+import { ConfigService } from '@nestjs/config';
 
 interface ReconnectState {
   attempts: number;
@@ -43,6 +46,7 @@ export class SessionService implements OnModuleDestroy, OnModuleInit {
     private readonly eventsGateway: EventsGateway,
     private readonly webhookService: WebhookService,
     private readonly hookManager: HookManager,
+    private readonly configService: ConfigService,
   ) {}
 
   /**
@@ -178,6 +182,21 @@ export class SessionService implements OnModuleDestroy, OnModuleInit {
     await this.dataSource.transaction(async manager => {
       await manager.remove(session);
     });
+
+    // Remove the Chromium profile so the next session with the same name
+    // gets a clean slate (fresh Signal key store, no stale LID data).
+    const sessionDataPath = this.configService.get<string>('engine.sessionDataPath') ?? './data/sessions';
+    const profileDir = path.resolve(sessionDataPath, `session-${session.name}`);
+    try {
+      await fs.promises.rm(profileDir, { recursive: true, force: true });
+      this.logger.log(`Session data directory removed: ${profileDir}`, { sessionId: id });
+    } catch (err) {
+      this.logger.warn(`Could not remove session data directory: ${profileDir}`, {
+        sessionId: id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
     this.logger.log(`Session deleted: ${session.name}`, {
       sessionId: id,
       action: 'delete',

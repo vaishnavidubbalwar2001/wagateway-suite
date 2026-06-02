@@ -160,8 +160,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   const response = await fetch(url, { ...options, headers });
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: response.statusText }));
-    throw new Error(error.message || `HTTP ${response.status}`);
+    const body = await response.json().catch(() => ({ message: response.statusText }));
+    // Handle NestJS default format ({ message, statusCode }) and
+    // HttpExceptionFilter format ({ error: { message } }) and array messages
+    const raw = body.message ?? body.error?.message ?? `HTTP ${response.status}`;
+    const msg = Array.isArray(raw) ? raw.join('; ') : String(raw);
+    throw new Error(msg);
   }
 
   if (response.status === 204) {

@@ -36,7 +36,7 @@ export class SendMediaMessageDto {
   })
   @IsOptional()
   @IsUrl()
-  @ValidateIf((o: SendMediaMessageDto) => !o.base64)
+  @ValidateIf((o: SendMediaMessageDto) => !!o.url)
   url?: string;
 
   @ApiPropertyOptional({

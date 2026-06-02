@@ -1,0 +1,8 @@
+# Local npm cache
+npm_cache/
+
+# Dependencies
+node_modules/
+
+# OS files
+.DS_Store

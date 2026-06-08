@@ -6,6 +6,7 @@ import {
   auditApi,
   infraApi,
   pluginsApi,
+  messageApi,
   type Webhook,
 } from '../services/api';
 
@@ -15,6 +16,8 @@ export const queryKeys = {
   sessions: ['sessions'] as const,
   sessionStats: ['sessions', 'stats'] as const,
   sessionGroups: (sessionId: string) => ['sessions', sessionId, 'groups'] as const,
+  sessionMessages: (sessionId: string, params: { page: number; limit: number }) =>
+    ['sessions', sessionId, 'messages', params] as const,
   webhooks: ['webhooks'] as const,
   apiKeys: ['apiKeys'] as const,
   logs: (params: { severity?: string; page: number; limit: number }) =>
@@ -91,6 +94,21 @@ export function useStopSessionMutation() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
     },
+  });
+}
+
+// ── Message Queries ───────────────────────────────────────────────────
+
+export function useSessionMessagesQuery(sessionId: string, params: { page: number; limit: number }) {
+  return useQuery({
+    queryKey: queryKeys.sessionMessages(sessionId, params),
+    queryFn: () =>
+      messageApi.list(sessionId, {
+        limit: params.limit,
+        offset: (params.page - 1) * params.limit,
+      }),
+    enabled: !!sessionId,
+    staleTime: 15_000,
   });
 }
 

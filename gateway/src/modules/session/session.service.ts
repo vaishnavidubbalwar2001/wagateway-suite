@@ -11,9 +11,10 @@ import { Repository, In, DataSource } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Session, SessionStatus } from './entities/session.entity';
+import { Message, MessageDirection, MessageStatus } from '../message/entities/message.entity';
 import { CreateSessionDto } from './dto';
 import { EngineFactory } from '../../engine/engine.factory';
-import { IWhatsAppEngine, EngineStatus } from '../../engine/interfaces/whatsapp-engine.interface';
+import { IWhatsAppEngine, EngineStatus, IncomingMessage } from '../../engine/interfaces/whatsapp-engine.interface';
 import { createLogger } from '../../common/services/logger.service';
 import { EventsGateway } from '../events/events.gateway';
 import { WebhookService } from '../webhook/webhook.service';
@@ -40,6 +41,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit {
   constructor(
     @InjectRepository(Session, 'data')
     private readonly sessionRepository: Repository<Session>,
+    @InjectRepository(Message, 'data')
+    private readonly messageRepository: Repository<Message>,
     @InjectDataSource('data')
     private readonly dataSource: DataSource,
     private readonly engineFactory: EngineFactory,
@@ -310,6 +313,8 @@ export class SessionService implements OnModuleDestroy, OnModuleInit {
         });
         // Update last active timestamp
         void this.sessionRepository.update(id, { lastActiveAt: new Date() });
+        // Persist the incoming message so it shows up in the per-session message logs
+        void this.persistIncomingMessage(id, message);
         // Convert IncomingMessage to plain object for dispatch
         const messageData = { ...message };
 
@@ -330,6 +335,12 @@ export class SessionService implements OnModuleDestroy, OnModuleInit {
             // Emit real-time event to WebSocket clients
             this.eventsGateway.emitMessage(id, finalMessage as Record<string, unknown>);
           });
+      },
+      onOutgoingMessage: (message): void => {
+        // Messages sent from the phone / linked device. Persist them so the
+        // per-session log shows sent messages alongside received ones.
+        void this.sessionRepository.update(id, { lastActiveAt: new Date() });
+        void this.persistOutgoingMessage(id, message);
       },
       onDisconnected: (reason: string): void => {
         this.logger.warn(`Session disconnected: ${reason}`, {
@@ -481,6 +492,84 @@ export class SessionService implements OnModuleDestroy, OnModuleInit {
 
   getEngine(id: string): IWhatsAppEngine | undefined {
     return this.engines.get(id);
+  }
+
+  /**
+   * Persist an incoming message so it appears in the per-session message logs.
+   * Only true incoming messages are stored here; messages sent from this account
+   * (fromMe) are skipped to avoid duplicating API-sent outgoing records.
+   * Media payloads (base64) are intentionally not stored — only the type and
+   * lightweight metadata are kept to avoid bloating the database.
+   */
+  private async persistIncomingMessage(sessionId: string, message: IncomingMessage): Promise<void> {
+    if (message.fromMe) {
+      return;
+    }
+
+    try {
+      const entity = this.messageRepository.create({
+        sessionId,
+        waMessageId: message.id,
+        chatId: message.chatId,
+        from: message.from,
+        to: message.to,
+        body: message.body || undefined,
+        type: message.type,
+        direction: MessageDirection.INCOMING,
+        timestamp: message.timestamp,
+        status: MessageStatus.DELIVERED,
+        metadata: message.media
+          ? { mimetype: message.media.mimetype, filename: message.media.filename }
+          : undefined,
+      });
+      await this.messageRepository.save(entity);
+    } catch (error) {
+      this.logger.warn('Failed to persist incoming message', {
+        sessionId,
+        messageId: message.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * Persist a message sent from this account (phone / linked device) as an
+   * outgoing log entry. Messages sent through the gateway API are already saved
+   * by MessageService, so we skip any whose WhatsApp message id is already stored
+   * to avoid duplicates. Media payloads are not stored — only type and metadata.
+   */
+  private async persistOutgoingMessage(sessionId: string, message: IncomingMessage): Promise<void> {
+    try {
+      const existing = await this.messageRepository.findOne({
+        where: { waMessageId: message.id },
+      });
+      if (existing) {
+        return;
+      }
+
+      const entity = this.messageRepository.create({
+        sessionId,
+        waMessageId: message.id,
+        chatId: message.chatId,
+        from: message.from,
+        to: message.to,
+        body: message.body || undefined,
+        type: message.type,
+        direction: MessageDirection.OUTGOING,
+        timestamp: message.timestamp,
+        status: MessageStatus.SENT,
+        metadata: message.media
+          ? { mimetype: message.media.mimetype, filename: message.media.filename }
+          : undefined,
+      });
+      await this.messageRepository.save(entity);
+    } catch (error) {
+      this.logger.warn('Failed to persist outgoing message', {
+        sessionId,
+        messageId: message.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   async getGroups(id: string): Promise<{ id: string; name: string }[]> {

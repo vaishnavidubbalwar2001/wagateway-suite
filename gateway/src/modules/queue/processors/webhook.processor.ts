@@ -44,7 +44,7 @@ export class WebhookProcessor extends WorkerHost {
     // Update retry count in headers
     const requestHeaders = {
       ...headers,
-      'X-WA Gateway-Retry-Count': String(job.attemptsMade),
+      'X-WA-Gateway-Retry-Count': String(job.attemptsMade),
     };
 
     try {

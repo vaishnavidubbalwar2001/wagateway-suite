@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Plus, QrCode, RefreshCw, Trash2, Eye, Loader2, Play, Square, X, Search, Filter } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, QrCode, RefreshCw, Trash2, Eye, Loader2, Play, Square, X, Search, Filter, MessageSquare } from 'lucide-react';
 import { sessionApi, type Session } from '../services/api';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useToast } from '../components/Toast';
@@ -12,6 +13,7 @@ import './Sessions.css';
 export function Sessions() {
   const { t } = useTranslation();
   useDocumentTitle(t('sessions.title'));
+  const navigate = useNavigate();
   const toast = useToast();
   const { canWrite } = useRole();
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -476,6 +478,10 @@ export function Sessions() {
                 <button className="btn-action" onClick={() => setSelectedSession(session)}>
                   <Eye size={16} />
                   {t('sessions.actions.view')}
+                </button>
+                <button className="btn-action" onClick={() => navigate(`/sessions/${session.id}/messages`)}>
+                  <MessageSquare size={16} />
+                  {t('sessions.actions.messages')}
                 </button>
                 {canWrite &&
                 (session.status === 'created' || session.status === 'idle' || session.status === 'disconnected') ? (

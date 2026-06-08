@@ -121,15 +121,15 @@ export class WebhookService {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'User-Agent': 'WA Gateway-Webhook/1.0.0',
-      'X-WA Gateway-Event': 'test',
-      'X-WA Gateway-Idempotency-Key': testPayload.idempotencyKey,
-      'X-WA Gateway-Delivery-Id': testPayload.deliveryId,
-      'X-WA Gateway-Retry-Count': '0',
+      'X-WA-Gateway-Event': 'test',
+      'X-WA-Gateway-Idempotency-Key': testPayload.idempotencyKey,
+      'X-WA-Gateway-Delivery-Id': testPayload.deliveryId,
+      'X-WA-Gateway-Retry-Count': '0',
       ...webhook.headers,
     };
 
     if (webhook.secret) {
-      headers['X-WA Gateway-Signature'] = this.generateSignature(body, webhook.secret);
+      headers['X-WA-Gateway-Signature'] = this.generateSignature(body, webhook.secret);
     }
 
     try {
@@ -198,10 +198,10 @@ export class WebhookService {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'User-Agent': 'WA Gateway-Webhook/1.0.0',
-        'X-WA Gateway-Event': event,
-        'X-WA Gateway-Idempotency-Key': idempotencyKey,
-        'X-WA Gateway-Delivery-Id': deliveryId,
-        'X-WA Gateway-Retry-Count': '0',
+        'X-WA-Gateway-Event': event,
+        'X-WA-Gateway-Idempotency-Key': idempotencyKey,
+        'X-WA-Gateway-Delivery-Id': deliveryId,
+        'X-WA-Gateway-Retry-Count': '0',
         ...webhook.headers,
       };
 
@@ -210,7 +210,7 @@ export class WebhookService {
         const signature = webhook.secret ? this.generateSignature(JSON.stringify(finalPayload), webhook.secret) : '';
 
         if (webhook.secret) {
-          headers['X-WA Gateway-Signature'] = signature;
+          headers['X-WA-Gateway-Signature'] = signature;
         }
 
         const jobData: WebhookJobData = {
@@ -307,11 +307,11 @@ export class WebhookService {
     const body = JSON.stringify(payload);
 
     // Update retry count header
-    headers['X-WA Gateway-Retry-Count'] = String(attempt - 1);
+    headers['X-WA-Gateway-Retry-Count'] = String(attempt - 1);
 
     // Add signature if secret is configured and not already present
-    if (webhook.secret && !headers['X-WA Gateway-Signature']) {
-      headers['X-WA Gateway-Signature'] = this.generateSignature(body, webhook.secret);
+    if (webhook.secret && !headers['X-WA-Gateway-Signature']) {
+      headers['X-WA-Gateway-Signature'] = this.generateSignature(body, webhook.secret);
     }
 
     try {

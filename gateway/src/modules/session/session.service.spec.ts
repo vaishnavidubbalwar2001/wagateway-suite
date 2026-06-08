@@ -4,10 +4,12 @@ import { Repository, DataSource } from 'typeorm';
 import { NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { SessionService } from './session.service';
 import { Session, SessionStatus } from './entities/session.entity';
+import { Message } from '../message/entities/message.entity';
 import { EngineFactory } from '../../engine/engine.factory';
 import { EventsGateway } from '../events/events.gateway';
 import { WebhookService } from '../webhook/webhook.service';
 import { HookManager } from '../../core/hooks';
+import { ConfigService } from '@nestjs/config';
 
 function createMockSession(overrides: Partial<Session> = {}): Session {
   return {
@@ -30,6 +32,7 @@ function createMockSession(overrides: Partial<Session> = {}): Session {
 describe('SessionService', () => {
   let service: SessionService;
   let repository: jest.Mocked<Partial<Repository<Session>>>;
+  let messageRepository: jest.Mocked<Partial<Repository<Message>>>;
   let dataSource: jest.Mocked<Partial<DataSource>>;
   let engineFactory: jest.Mocked<Partial<EngineFactory>>;
   let eventsGateway: jest.Mocked<Partial<EventsGateway>>;
@@ -46,6 +49,11 @@ describe('SessionService', () => {
       save: jest.fn(),
       remove: jest.fn(),
       update: jest.fn(),
+    };
+
+    messageRepository = {
+      create: jest.fn().mockImplementation((entity: unknown) => entity),
+      save: jest.fn().mockResolvedValue(undefined),
     };
 
     dataSource = {
@@ -91,6 +99,10 @@ describe('SessionService', () => {
           useValue: repository,
         },
         {
+          provide: getRepositoryToken(Message, 'data'),
+          useValue: messageRepository,
+        },
+        {
           provide: getDataSourceToken('data'),
           useValue: dataSource,
         },
@@ -98,6 +110,7 @@ describe('SessionService', () => {
         { provide: EventsGateway, useValue: eventsGateway },
         { provide: WebhookService, useValue: webhookService },
         { provide: HookManager, useValue: hookManager },
+        { provide: ConfigService, useValue: { get: jest.fn() } },
       ],
     }).compile();
 

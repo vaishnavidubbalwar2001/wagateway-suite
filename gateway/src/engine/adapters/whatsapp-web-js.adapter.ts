@@ -214,6 +214,32 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       }
     });
 
+    // 'message_create' fires for every message created, including ones sent from
+    // this account (phone / linked device). Incoming messages are already handled
+    // by the 'message' listener above, so here we only forward our own outgoing
+    // messages so they can be logged.
+    this.client.on('message_create', msg => {
+      if (!msg.fromMe) {
+        return;
+      }
+      try {
+        const outgoingMessage: IncomingMessage = {
+          id: msg.id._serialized,
+          from: msg.from,
+          to: msg.to,
+          chatId: msg.to,
+          body: msg.body,
+          type: msg.type,
+          timestamp: msg.timestamp,
+          fromMe: true,
+          isGroup: msg.to.endsWith('@g.us'),
+        };
+        this.callbacks.onOutgoingMessage?.(outgoingMessage);
+      } catch (error) {
+        this.logger.error('Error processing outgoing message', String(error));
+      }
+    });
+
     this.client.on('message_ack', (msg, ack) => {
       this.callbacks.onMessageAck?.(msg.id._serialized, ack);
     });

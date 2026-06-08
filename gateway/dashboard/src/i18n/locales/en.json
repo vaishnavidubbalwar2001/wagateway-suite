@@ -177,6 +177,7 @@
     },
     "actions": {
       "view": "View",
+      "messages": "Messages",
       "start": "Start",
       "stop": "Stop",
       "reconnect": "Reconnect",
@@ -314,6 +315,35 @@
     "empty": {
       "title": "No logs found",
       "description": "Audit logs will appear here as actions are performed"
+    }
+  },
+  "sessionMessages": {
+    "title": "Message Logs",
+    "subtitle": "Incoming and outgoing messages for {{name}}",
+    "connectedNumber": "Connected number",
+    "searchPlaceholder": "Search by number or text...",
+    "direction": {
+      "all": "All Messages",
+      "incoming": "Received",
+      "outgoing": "Sent"
+    },
+    "badge": {
+      "incoming": "Received",
+      "outgoing": "Sent"
+    },
+    "columns": {
+      "timestamp": "Time",
+      "direction": "Direction",
+      "from": "From",
+      "to": "To",
+      "type": "Type",
+      "message": "Message",
+      "status": "Status"
+    },
+    "mediaPlaceholder": "[{{type}}]",
+    "empty": {
+      "title": "No messages yet",
+      "description": "Sent and received messages for this session will appear here"
     }
   },
   "messageTester": {

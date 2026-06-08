@@ -74,6 +74,21 @@ export interface MessageResponse {
   timestamp: number;
 }
 
+export interface MessageLog {
+  id: string;
+  sessionId: string;
+  waMessageId?: string;
+  chatId: string;
+  from: string;
+  to: string;
+  body?: string;
+  type: string;
+  direction: 'incoming' | 'outgoing';
+  timestamp?: number;
+  status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
+  createdAt: string;
+}
+
 export interface HealthStatus {
   status: 'ok' | 'error';
   timestamp?: string;
@@ -269,6 +284,16 @@ export const auditApi = {
 // =============================================================================
 
 export const messageApi = {
+  list: (sessionId: string, params?: { chatId?: string; limit?: number; offset?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.chatId) query.set('chatId', params.chatId);
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.offset) query.set('offset', String(params.offset));
+    const queryStr = query.toString();
+    return request<{ messages: MessageLog[]; total: number }>(
+      `/sessions/${sessionId}/messages${queryStr ? `?${queryStr}` : ''}`,
+    );
+  },
   sendText: (sessionId: string, chatId: string, text: string) =>
     request<MessageResponse>(`/sessions/${sessionId}/messages/send-text`, {
       method: 'POST',

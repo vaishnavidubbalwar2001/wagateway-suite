@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Plus, QrCode, RefreshCw, Trash2, Eye, Loader2, Play, Square, X, Search, Filter, MessageSquare } from 'lucide-react';
-import { sessionApi, type Session } from '../services/api';
+import { Plus, QrCode, RefreshCw, Trash2, Eye, Loader2, Play, Square, X, Search, Filter, MessageSquare, ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp } from 'lucide-react';
+import { sessionApi, type Session, type MessageLog } from '../services/api';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useToast } from '../components/Toast';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useRole } from '../hooks/useRole';
 import { PageHeader } from '../components/PageHeader';
+import { useSessionMessagesQuery } from '../hooks/queries';
 import './Sessions.css';
 
 export function Sessions() {
@@ -27,6 +28,7 @@ export function Sessions() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedSession, setSelectedSession] = useState<Session | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [expandedMessagesId, setExpandedMessagesId] = useState<string | null>(null);
 
   useWebSocket({
     onSessionStatus: useCallback(
@@ -479,9 +481,13 @@ export function Sessions() {
                   <Eye size={16} />
                   {t('sessions.actions.view')}
                 </button>
-                <button className="btn-action" onClick={() => navigate(`/sessions/${session.id}/messages`)}>
+                <button
+                  className={`btn-action${expandedMessagesId === session.id ? ' active' : ''}`}
+                  onClick={() => setExpandedMessagesId(prev => (prev === session.id ? null : session.id))}
+                >
                   <MessageSquare size={16} />
                   {t('sessions.actions.messages')}
+                  {expandedMessagesId === session.id ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
                 {canWrite &&
                 (session.status === 'created' || session.status === 'idle' || session.status === 'disconnected') ? (
@@ -507,10 +513,63 @@ export function Sessions() {
                   </button>
                 )}
               </div>
+
+              {expandedMessagesId === session.id && (
+                <SessionMessagesPanel sessionId={session.id} onViewAll={() => navigate(`/sessions/${session.id}/messages`)} />
+              )}
             </div>
           ))
         )}
       </div>
+    </div>
+  );
+}
+
+const TEXT_TYPES = new Set(['text', 'chat']);
+const cleanNumber = (v: string) => v.replace(/@c\.us$|@g\.us$|@s\.whatsapp\.net$|@lid$/i, '');
+
+function SessionMessagesPanel({ sessionId, onViewAll }: { sessionId: string; onViewAll: () => void }) {
+  const { t } = useTranslation();
+  const { data, isLoading } = useSessionMessagesQuery(sessionId, { page: 1, limit: 10 });
+  const messages: MessageLog[] = data?.messages ?? [];
+
+  return (
+    <div className="card-messages-panel">
+      <div className="card-messages-header">
+        <span className="card-messages-title">
+          <MessageSquare size={14} />
+          {t('sessions.messages.recentTitle', { defaultValue: 'Recent Messages' })}
+        </span>
+        <button className="card-messages-viewall" onClick={onViewAll}>
+          {t('sessions.messages.viewAll', { defaultValue: 'View all →' })}
+        </button>
+      </div>
+
+      {isLoading ? (
+        <div className="card-messages-loading">
+          <Loader2 className="animate-spin" size={18} />
+        </div>
+      ) : messages.length === 0 ? (
+        <div className="card-messages-empty">
+          {t('sessions.messages.empty', { defaultValue: 'No messages yet' })}
+        </div>
+      ) : (
+        <div className="card-messages-list">
+          {messages.map(msg => (
+            <div key={msg.id} className="card-message-row">
+              <span className={`card-msg-dir ${msg.direction}`}>
+                {msg.direction === 'incoming' ? <ArrowDownLeft size={12} /> : <ArrowUpRight size={12} />}
+              </span>
+              <span className="card-msg-from">{cleanNumber(msg.from)}</span>
+              <span className="card-msg-body">
+                {TEXT_TYPES.has(msg.type)
+                  ? (msg.body || '—')
+                  : `[${msg.type}]`}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

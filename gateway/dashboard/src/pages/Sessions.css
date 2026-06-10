@@ -223,6 +223,103 @@
   border-color: #fecaca;
 }
 
+.btn-action.active {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+}
+
+/* Inline messages panel inside session card */
+.card-messages-panel {
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.875rem;
+}
+
+.card-messages-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.625rem;
+}
+
+.card-messages-title {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.card-messages-viewall {
+  background: none;
+  border: none;
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0;
+}
+
+.card-messages-viewall:hover {
+  text-decoration: underline;
+}
+
+.card-messages-loading,
+.card-messages-empty {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  padding: 0.75rem 0;
+}
+
+.card-messages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.card-message-row {
+  display: grid;
+  grid-template-columns: 18px 90px 1fr;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  min-width: 0;
+}
+
+.card-msg-dir {
+  display: flex;
+  align-items: center;
+}
+
+.card-msg-dir.incoming {
+  color: #16a34a;
+}
+
+.card-msg-dir.outgoing {
+  color: #2563eb;
+}
+
+.card-msg-from {
+  font-family: monospace;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-msg-body {
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 1400px) {
   .sessions-grid {
     grid-template-columns: repeat(3, 1fr);
